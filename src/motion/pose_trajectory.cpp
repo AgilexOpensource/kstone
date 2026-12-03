@@ -371,18 +371,26 @@ Status PoseTrajectory::step(const Eigen::Isometry3d& observed, const Eigen::Isom
             Eigen::AngleAxisd(angle, rotation.position / angle).toRotationMatrix() * last_rotation;
 
     // Leash: keep the ramp within lead_speed_scale * velocity * lead_period of the observed frame on each world
-    // axis, but only where it leads the frame in the direction still to go. A clamped axis takes the frame's own
-    // velocity (capped at the limit) and the translation plan is rebuilt from the clamped pose.
+    // axis where this step moves it further ahead; a ramp that holds or turns back toward the frame is free. The
+    // test is on the step, not on the distance left, so a slowly moving target that the ramp reaches every cycle
+    // is held as well. A lead already past the bound (a frame pushed away from the ramp, e.g. by another task) is
+    // not snapped back: it is reeled in at lead_reel_scale * velocity, and that axis is left at rest. Within the
+    // bound a clamped axis takes the frame's own velocity (capped at the limit). The translation plan is rebuilt
+    // from the clamped pose.
     if (c.lead_speed_scale > 0 && c.position.enabled()) {
         const double velocity = c.position.velocity;
         const double bound = c.lead_speed_scale * velocity * PoseTrajectoryConfig::lead_period;
+        const double reel = PoseTrajectoryConfig::lead_reel_scale * velocity * dt;
         const Eigen::Vector3d lead = next.translation() - observed.translation();
-        const Eigen::Vector3d remaining = target.translation() - next.translation();
+        const Eigen::Vector3d held = s.last.translation() - observed.translation();
+        const Eigen::Vector3d moved = next.translation() - s.last.translation();
         bool clamped = false;
         for (Eigen::Index axis = 0; axis < 3; ++axis) {
-            if (std::abs(lead[axis]) <= bound || lead[axis] * remaining[axis] <= 0) continue;
-            next.translation()[axis] = observed.translation()[axis] + std::copysign(bound, lead[axis]);
-            s.translation_velocity[axis] = std::clamp(observed_linear[axis], -velocity, velocity);
+            const double limit = std::max(bound, std::copysign(1.0, lead[axis]) * held[axis] - reel);
+            if (std::abs(lead[axis]) <= limit || lead[axis] * moved[axis] <= 0) continue;
+            next.translation()[axis] = observed.translation()[axis] + std::copysign(limit, lead[axis]);
+            s.translation_velocity[axis] =
+                limit > bound ? 0.0 : std::clamp(observed_linear[axis], -velocity, velocity);
             s.translation_acceleration[axis] = 0;
             clamped = true;
         }

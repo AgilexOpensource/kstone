@@ -16,7 +16,7 @@
 - `reference`：目标坐标系，空 = world。底盘移动时，以 base_link 为参考的目标会随底盘走。
 - `position_weight` / `orientation_weight`：每轴权重（x, y, z），再乘 `weight`。某轴设 0 即放开该轴。轴向默认在 frame 坐标系，`world_axes: true` 改为世界坐标系。
 - `lm_damping`：Levenberg-Marquardt 阻尼，接近奇异时更稳，代价是收敛变慢。
-- `trajectory`：必填，`{}` 合法。`position` / `orientation` 各有 velocity、acceleration、deceleration、reversal_deceleration、jerk；某轴 velocity 为 0 表示不整形。`sync` 选 `axis_phase` 或 `axis_time`。`lead_speed_scale` 限制整形参考领先实际 frame 的距离（`lead_speed_scale × position.velocity × 0.02 s`），frame 被挡住时参考不会继续跑远，0 = 不限。
+- `trajectory`：必填，`{}` 合法。`position` / `orientation` 各有 velocity、acceleration、deceleration、reversal_deceleration、jerk；某轴 velocity 为 0 表示不整形。`sync` 选 `axis_phase` 或 `axis_time`。`lead_speed_scale` 限制整形参考领先实际 frame 的距离（`lead_speed_scale × position.velocity × 0.02 s`），frame 被挡住时参考不会继续跑远。frame 被拖得更远时（例如被其他任务拖开）参考不会瞬间跳过去，而是以 `position.velocity` 的四分之一速度跟上。0 = 不限。
 - `home`：回零位姿，在 reference 坐标系下；缺省取初始姿态下的位姿。
 - `on_held`：默认 `abort`。
 - `locked`：冻结驱动关节，要求显式给出 `joints`。解锁后保持当前位姿，丢弃锁定前和锁定期间写入的目标。回零会覆盖锁定。

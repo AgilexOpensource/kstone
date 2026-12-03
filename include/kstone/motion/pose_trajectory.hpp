@@ -31,11 +31,14 @@ struct PoseTrajectoryConfig {
     MotionLimits position;     ///< World axes, per-axis velocity.
     MotionLimits orientation;  ///< Error-aligned axes.
     /// Dimensionless: the ramp is kept at most lead_speed_scale * position.velocity * lead_period ahead of the
-    /// observed frame on each world axis where it leads in the direction still to go, so it does not run on while
-    /// the frame is blocked. 0 = free.
+    /// observed frame on each world axis where a step would move it further ahead, so it does not run on while
+    /// the frame is blocked. A larger lead (a frame pushed away from the ramp) is reeled in at
+    /// lead_reel_scale * position.velocity instead of snapped back. 0 = free.
     double lead_speed_scale{0.0};
     static constexpr double lead_period =
         0.02;  ///< s; fixed so the lead distance does not depend on the loop rate.
+    static constexpr double lead_reel_scale =
+        0.25;  ///< Fraction of position.velocity used to reel in a lead.
 
     KSTONE_EXPORT Status validate() const;
 };

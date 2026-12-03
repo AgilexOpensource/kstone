@@ -174,6 +174,86 @@ TEST_CASE("pose trajectory: lead bound independent of loop rate") {
     }
 }
 
+// A frame dragged away from its resting ramp (another task pulling it) must not snap the ramp toward it when the
+// target then moves: the ramp is reeled in at lead_reel_scale * velocity down to the bound.
+TEST_CASE("pose trajectory: leash reels in toward a dragged frame") {
+    PoseTrajectoryConfig config;
+    config.position.velocity = 1.0;
+    config.position.acceleration = 2.5;
+    config.position.jerk = 25.0;
+    config.lead_speed_scale = 3.0;  // 0.06 m
+    PoseTrajectory planner = make(config);
+    const double dt = 0.02;
+    const double bound =
+        config.lead_speed_scale * config.position.velocity * PoseTrajectoryConfig::lead_period;
+    const double reel = PoseTrajectoryConfig::lead_reel_scale * config.position.velocity * dt;
+    REQUIRE(planner.reset(Eigen::Isometry3d::Identity()));
+    Eigen::Isometry3d dragged = Eigen::Isometry3d::Identity();
+    for (int cycle = 0; cycle < 100; ++cycle) {
+        dragged.translation().x() = std::min(0.2, dragged.translation().x() + 0.004);
+        advance(planner, dragged, Eigen::Isometry3d::Identity(), dt);
+    }
+    Eigen::Isometry3d target = at_x(-0.01);
+    target.translation().z() = -0.05;
+    double previous = planner.ramp_pose().translation().x();
+    bool smooth = true;
+    for (int cycle = 0; cycle < 200; ++cycle) {
+        const double x = advance(planner, dragged, target, dt).translation().x();
+        smooth = smooth && std::abs(x - previous) <= reel + 1e-9;
+        previous = x;
+    }
+    CHECK(smooth);
+    CHECK(std::abs(previous - (0.2 - bound)) <= 1e-9);
+    CHECK(std::abs(planner.ramp_pose().translation().z() + 0.05) <= 1e-4);
+}
+
+// A leashed ramp whose frame is dragged backward follows at the reel speed, without inheriting the frame's
+// velocity, and settles back on the bound once the frame stops.
+TEST_CASE("pose trajectory: leash reel follows a frame dragged back") {
+    PoseTrajectoryConfig config;
+    config.position.velocity = 1.0;
+    config.position.acceleration = 2.5;
+    config.position.jerk = 25.0;
+    config.lead_speed_scale = 3.0;
+    PoseTrajectory planner = make(config);
+    const double dt = 0.02;
+    const double bound =
+        config.lead_speed_scale * config.position.velocity * PoseTrajectoryConfig::lead_period;
+    const double reel = PoseTrajectoryConfig::lead_reel_scale * config.position.velocity * dt;
+    const Eigen::Isometry3d far = at_x(1.0);
+    REQUIRE(planner.reset(Eigen::Isometry3d::Identity()));
+    for (int cycle = 0; cycle < 100; ++cycle) advance(planner, Eigen::Isometry3d::Identity(), far, dt);
+    double previous = planner.ramp_pose().translation().x();
+    double frame = 0.0;
+    bool smooth = true;
+    for (int cycle = 0; cycle < 400; ++cycle) {
+        if (cycle < 100) frame -= 0.006;
+        const double x = advance(planner, at_x(frame), far, dt).translation().x();
+        smooth = smooth && std::abs(x - previous) <= reel + 1e-9;
+        previous = x;
+    }
+    CHECK(smooth);
+    CHECK(std::abs(previous - (frame + bound)) <= 1e-9);
+}
+
+// A target dragged slower than the limit is reached every cycle; the leash must still hold the ramp.
+TEST_CASE("pose trajectory: leash holds a slowly dragged target") {
+    PoseTrajectoryConfig config;
+    config.position.velocity = 2.0;  // velocity cap only, as for teleop arms
+    config.lead_speed_scale = 5.0;   // 0.2 m
+    PoseTrajectory planner = make(config);
+    const double dt = 0.02;
+    const double bound =
+        config.lead_speed_scale * config.position.velocity * PoseTrajectoryConfig::lead_period;
+    const Eigen::Isometry3d blocked = Eigen::Isometry3d::Identity();
+    REQUIRE(planner.reset(blocked));
+    double ramp = 0.0;
+    for (int cycle = 1; cycle <= 500; ++cycle)
+        ramp = advance(planner, blocked, at_x(0.002 * cycle), dt).translation().x();
+    CHECK(ramp <= bound + 1e-9);
+    CHECK(ramp >= bound - 1e-9);
+}
+
 // A frame pushed ahead of the ramp and past the target leaves the ramp on its own profile.
 TEST_CASE("pose trajectory: leash ignores a frame ahead") {
     PoseTrajectoryConfig config;
